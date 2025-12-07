@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>CardAuction</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="/socket.io/socket.io.js"></script>
+    <script src="client.js" defer></script>
+</head>
+<body>
+
+    <div id="lobby-screen">
+        <h1>CardAuction Lobby</h1>
+        
+        <div class="lobby-controls">
+            <input type="text" id="username-input" placeholder="Enter your name..." />
+            <button onclick="createGame()">Create New Game</button>
+        </div>
+
+        <div class="games-list-container">
+            <h3>Open Challenges & Live Games</h3>
+            <table id="lobby-table">
+                <thead>
+                    <tr>
+                        <th>Player 1</th>
+                        <th>Player 2</th>
+                        <th>Status</th>
+                        <th>Action</th>
+                    </tr>
+                </thead>
+                <tbody id="lobby-body">
+                    </tbody>
+            </table>
+            <p id="lobby-msg" style="color:#aaa; font-size:0.9em;">Waiting for server...</p>
+        </div>
+    </div>
+
+    <div id="game-ui" class="hidden">
+        
+        <div class="top-bar">
+            <button onclick="leaveGame()" style="background:#c0392b; font-size:12px; padding:5px 10px;">Back to Lobby</button>
+            <div id="my-role">Role: Spectator</div>
+            <div id="game-phase">Phase: WAITING</div>
+            <div id="turn-indicator">Waiting for players...</div>
+        </div>
+
+        <div class="main-container">
+            
+            <div class="history-panel">
+                <h3>Bid History</h3>
+                <div class="history-header">
+                    <span>Act</span><span>Tens</span><span>Units</span><span>Act</span><span>=</span>
+                </div>
+                <div id="history-list"></div>
+            </div>
+
+            <div class="play-area">
+                
+                <div class="section-box">
+                    <h3>Table Cards <span id="table-count">(17)</span></h3>
+                    <p class="hint">Select a card here to Draw (or Swap/Play in P1 Turn)</p>
+                    <div id="table-container" class="card-row"></div>
+                </div>
+
+                <div id="staging-area" class="section-box highlight-box" style="display:none;">
+                    <h3>Construct Your Move</h3>
+                    <div class="staging-slots">
+                        <div class="slot" id="slot-action-1" onclick="unstage('actionCol1')">Col 1 (Act)</div>
+                        <div class="slot" id="slot-tens" onclick="unstage('tens')">Tens</div>
+                        <div class="slot" id="slot-units" onclick="unstage('units')">Units</div>
+                        <div class="slot" id="slot-action-4" onclick="unstage('actionCol4')">Col 4 (Act)</div>
+                    </div>
+                    <div class="draw-slot-container">
+                        <span>Card to Draw/Take:</span>
+                        <div class="slot" id="slot-draw" onclick="unstage('draw')">None Selected</div>
+                    </div>
+                    
+                    <div class="controls">
+                        <button id="btn-submit" onclick="submitMove()">Submit Move</button>
+                        <button id="btn-swap" class="hidden" onclick="submitSwap()">Swap Selected</button>
+                        <button id="btn-skip" class="hidden" onclick="skipSwap()">Skip Swap</button>
+                    </div>
+                    <p id="error-display" class="error"></p>
+                </div>
+
+                <div class="section-box">
+                    <h3>My Hand</h3>
+                    <div id="hand-container" class="card-row"></div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>
