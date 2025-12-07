@@ -1,6 +1,16 @@
 const socket = io();
 
 // --- GLOBAL STATE ---
+// --- CONFIGURATION ---
+// We append \uFE0E to force 'Text Presentation' so browsers don't 
+// render them as default colored emojis (ignoring our CSS).
+const SUIT_CONFIG = {
+    'Stars':    { char: '\u2605\uFE0E', color: '#f1c40f' }, // Gold
+    'Diamonds': { char: '\u2666\uFE0E', color: '#2980b9' }, // Blue
+    'Clubs':    { char: '\u2663\uFE0E', color: '#27ae60' }, // Green
+    'Hearts':   { char: '\u2665\uFE0E', color: '#c0392b' }, // Red
+    'Spades':   { char: '\u2660\uFE0E', color: '#2c3e50' }  // Black
+};
 let myRole = null;
 let myToken = localStorage.getItem('ca_token');
 let currentRoomId = localStorage.getItem('ca_room');
@@ -152,25 +162,50 @@ socket.on('error_message', (msg) => {
 
 function render(state) {
     gameState = state;
-    document.getElementById('game-phase').innerText = `Phase: ${state.phase}`;
     
-    // Turn Indicator
-    let turnText = "";
-    if (state.phase === 'P2_SWAP') turnText = "P2 may Swap a card.";
-    else if (state.phase === 'P1_FIRST_BID') turnText = "P1 makes first bid (Must use table card).";
-    else if (state.phase === 'REGULAR_TURN') {
-        turnText = state.turnIndex === 0 ? "Player 1's Turn" : "Player 2's Turn";
+    // UPDATE 1: Phase Display
+    const phaseEl = document.getElementById('game-phase');
+    if (state.phase === 'GAME_OVER') {
+        phaseEl.innerText = "Status: GAME OVER";
+        phaseEl.style.color = "#e74c3c"; // Red text for visibility
+        phaseEl.style.fontWeight = "bold";
     } else {
-        turnText = "Game Over";
+        phaseEl.innerText = `Phase: ${state.phase}`;
+        phaseEl.style.color = "white";
+        phaseEl.style.fontWeight = "normal";
     }
-    document.getElementById('turn-indicator').innerText = turnText;
+    
+    // UPDATE 2: Turn Indicator / Win Message
+    const turnEl = document.getElementById('turn-indicator');
+    
+    if (state.phase === 'GAME_OVER') {
+        const winnerName = state.winner === 'p1' ? 'Player 1' : 'Player 2';
+        // Simple, clean text
+        turnEl.innerText = `${winnerName} Wins! (${state.winReason})`;
+    } 
+    else if (state.phase === 'P2_SWAP') {
+        turnEl.innerText = "P2 may Swap a card.";
+    } 
+    else if (state.phase === 'P1_FIRST_BID') {
+        turnEl.innerText = "P1 makes first bid.";
+    } 
+    else {
+        turnEl.innerText = state.turnIndex === 0 ? "Player 1's Turn" : "Player 2's Turn";
+    }
+
+    // Disable controls if Game Over
+    if (state.phase === 'GAME_OVER') {
+        document.getElementById('staging-area').style.display = 'none';
+        // Optional: Hide the "My Hand" section if you want a cleaner screenshot
+        // document.getElementById('hand-container').parentElement.style.display = 'none'; 
+    } else {
+        updateControls(state);
+    }
 
     renderHistory(state.history);
     renderTable(state.tableCards);
     renderHand(state.myHand || []);
-    updateControls(state);
 }
-
 function renderHistory(history) {
     const list = document.getElementById('history-list');
     list.innerHTML = '';
@@ -209,14 +244,33 @@ function renderHand(cards) {
 function createCardElement(card, source) {
     const el = document.createElement('div');
     el.className = `card ${card.type}`;
-    el.innerText = card.type === 'digit' ? card.val : 'A';
     
-    const suitSymbol = card.suit ? card.suit[0] : '';
-    el.innerHTML += `<div style="font-size:10px; position:absolute; bottom:2px;">${suitSymbol}</div>`;
+    // CHANGE 1: New Symbol for Action Cards
+    // If Digit -> Value. If Action -> ⬆ 10 ⬇
+    el.innerText = card.type === 'digit' ? card.val : '\u2B06 10 \u2B07';
+    
+    // Suit Logic
+    if (card.suit) {
+        const config = SUIT_CONFIG[card.suit];
+        if (config) {
+            const suitDiv = document.createElement('div');
+            suitDiv.className = 'suit-icon';
+            suitDiv.innerText = config.char;
+            suitDiv.style.color = config.color;
+            
+            // CHANGE 2: Removed the white color override.
+            // Instead, we add a white outline (shadow) so Blue/Green/Red 
+            // suits are visible against the Red Action Card background.
+            if (card.type === 'action') {
+                suitDiv.style.textShadow = '0 0 2px white, 0 0 2px white';
+            }
+            
+            el.appendChild(suitDiv);
+        }
+    }
 
     el.onclick = () => selectCard(card, source, el);
     
-    // Dim cards if they are currently staged
     if (isStaged(card.id)) {
         el.style.opacity = '0.3';
         el.style.pointerEvents = 'none';
@@ -412,13 +466,21 @@ function handleSwapSelection(card, source) {
     if (source === 'hand') swapSelection.hand = card;
     if (source === 'table') swapSelection.table = card;
     
-    // Highlight
+    // Highlight UI
     document.querySelectorAll('.card').forEach(c => c.classList.remove('selected'));
+    // (Optional: You could add logic here to visually keep both selected, 
+    // but the button text is the main feedback mechanism currently)
     
     // Enable button if both selected
     const btn = document.getElementById('btn-swap');
     if (swapSelection.hand && swapSelection.table) {
-        btn.innerText = `Swap ${swapSelection.hand.val || 'A'} with ${swapSelection.table.val || 'A'}`;
+        // FIX: Check type strictly. If it is a digit, use the value (even if 0). 
+        // Otherwise (for Action cards), use 'A'.
+        const hVal = swapSelection.hand.type === 'digit' ? swapSelection.hand.val : 'A';
+        const tVal = swapSelection.table.type === 'digit' ? swapSelection.table.val : 'A';
+        
+        btn.innerText = `Swap ${hVal} with ${tVal}`;
+        btn.classList.remove('hidden'); // Ensure button is visible
     }
 }
 

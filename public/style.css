@@ -97,32 +97,57 @@ button:hover { background: #2ecc71; }
     background: rgba(241, 196, 15, 0.1);
 }
 
+/* Update these specific classes in style.css */
+
 .card-row {
     display: flex;
     flex-wrap: wrap;
-    gap: 10px;
-    min-height: 80px;
+    gap: 15px; /* Increased gap for bigger cards */
+    min-height: 120px; /* Increased height container */
 }
 
-/* Cards */
 .card {
-    width: 50px;
-    height: 70px;
+    width: 80px;   /* Increased from 50px */
+    height: 110px; /* Increased from 70px */
     background: var(--card-bg);
     color: #333;
-    border-radius: 5px;
+    border-radius: 8px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     font-weight: bold;
+    font-size: 42px; /* Much bigger numbers */
     cursor: pointer;
     position: relative;
     user-select: none;
+    box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+    transition: transform 0.1s;
 }
 
-.card.action { background: #e74c3c; color: white; }
-.card.selected { outline: 3px solid var(--highlight); transform: translateY(-5px); }
+.card.action { 
+    background: #e74c3c; 
+    color: white; 
+    /* Reduced font size to fit the arrows and number */
+    font-size: 22px; 
+    /* Ensure the content centers properly */
+    line-height: 1.2;
+    white-space: nowrap; /* Prevent wrapping */
+}
+
+.card.selected { 
+    outline: 4px solid var(--highlight); /* Thicker outline */
+    transform: translateY(-8px); 
+}
+
+/* Adjust the suit icon position and size */
+.suit-icon {
+    font-size: 24px; 
+    position: absolute; 
+    bottom: 5px; 
+    right: 5px;
+    line-height: 1;
+}
 
 /* Staging Slots */
 .staging-slots {

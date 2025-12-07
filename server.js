@@ -11,8 +11,11 @@ const io = new Server(server, { cors: { origin: "*" } });
 app.use(express.static('public'));
 
 // --- GLOBAL STATE ---
-const games = new Map(); // Map<roomId, GameRoom>
+const games = new Map();        // Map<roomId, GameRoom>
 const socketToRoom = new Map(); // Map<socketId, roomId>
+const cleanupTimers = new Map();// Map<roomId, TimeoutID>
+
+const CLEANUP_DELAY_MS = 10 * 60 * 1000; // 10 Minutes before deleting empty room
 
 io.on('connection', (socket) => {
     
@@ -21,12 +24,17 @@ io.on('connection', (socket) => {
 
     // 2. CREATE GAME
     socket.on('create_game', (playerName) => {
-        const roomId = uuidv4().slice(0, 8); // Short ID
+        const roomId = uuidv4().slice(0, 8); // Short ID for readability
         const newGame = new GameRoom(roomId);
         
         // Auto-join as P1
         const p1Token = uuidv4();
-        newGame.players.p1 = { token: p1Token, socketId: socket.id, hand: [], name: playerName || 'Player 1' };
+        newGame.players.p1 = { 
+            token: p1Token, 
+            socketId: socket.id, 
+            hand: [], 
+            name: playerName || 'Player 1' 
+        };
         
         games.set(roomId, newGame);
         joinSocketToRoom(socket, roomId);
@@ -47,26 +55,22 @@ io.on('connection', (socket) => {
         const game = games.get(roomId);
         
         if (!game) {
-            socket.emit('error_message', "Game not found.");
+            socket.emit('error_message', "Game not found (might have been closed due to inactivity).");
             return;
         }
 
-        // Attempt join
-        // If token provided, it checks for reconnect. If no token, tries to seat as P2.
-        // If P2 full, becomes spectator.
-        
-        // We need to inject the Name if it's a new join
-        if (!token && !game.players.p2 && game.players.p1) {
-             // Logic inside game.js 'join' usually handles raw logic, 
-             // but we need to pass the name. Let's modify game.js join logic slightly 
-             // OR just manually set the name after joining.
-             // For simplicity, we rely on game.join, then update name if needed.
+        // STOP CLEANUP: A user is active in this room
+        if (cleanupTimers.has(roomId)) {
+            console.log(`[Lobby] Aborting cleanup for room ${roomId}`);
+            clearTimeout(cleanupTimers.get(roomId));
+            cleanupTimers.delete(roomId);
         }
 
+        // Attempt join / Reconnect
         const result = game.join(socket.id, token);
         
         // Update Name if P2 joined newly
-        if(result.role === 'p2' && !token && playerName) {
+        if (result.role === 'p2' && !token && playerName) {
             game.players.p2.name = playerName;
         }
 
@@ -82,25 +86,48 @@ io.on('connection', (socket) => {
         io.emit('lobby_update', getLobbyList()); // Status might change to PLAYING
     });
 
-    // 4. LEAVE / DISCONNECT
+    // 4. DISCONNECT / LEAVE with Cleanup Logic
     socket.on('disconnect', () => {
         const roomId = socketToRoom.get(socket.id);
         if (roomId) {
             const game = games.get(roomId);
             if (game) {
-                // Remove from spectator list
+                // 1. Mark specific player as offline
+                if (game.players.p1 && game.players.p1.socketId === socket.id) {
+                    game.players.p1.socketId = null; 
+                }
+                else if (game.players.p2 && game.players.p2.socketId === socket.id) {
+                    game.players.p2.socketId = null;
+                }
+                
+                // 2. Remove from spectators
                 const specIdx = game.spectators.indexOf(socket.id);
                 if (specIdx !== -1) game.spectators.splice(specIdx, 1);
                 
-                // If game is empty (no players connected), maybe delete it?
-                // For now, we keep it alive for reconnection.
-                // But we should broadcast that a player disconnected if we want 'presence'.
+                // 3. CHECK FOR ABANDONMENT
+                // If both P1 and P2 are offline (or unassigned) AND no spectators, start cleanup
+                const p1Offline = !game.players.p1 || !game.players.p1.socketId;
+                const p2Offline = !game.players.p2 || !game.players.p2.socketId;
+                const noSpectators = game.spectators.length === 0;
+
+                if (p1Offline && p2Offline && noSpectators) {
+                    console.log(`[Lobby] Room ${roomId} is empty. Scheduling deletion in ${CLEANUP_DELAY_MS / 60000} mins.`);
+                    
+                    const timerId = setTimeout(() => {
+                        console.log(`[Lobby] Deleting room ${roomId} due to inactivity.`);
+                        games.delete(roomId);
+                        cleanupTimers.delete(roomId);
+                        io.emit('lobby_update', getLobbyList());
+                    }, CLEANUP_DELAY_MS);
+                    
+                    cleanupTimers.set(roomId, timerId);
+                }
             }
             socketToRoom.delete(socket.id);
         }
     });
 
-    // --- GAME MOVE HANDLERS (Now routed by Room ID) ---
+    // --- GAME MOVE HANDLERS (Routed by Room ID) ---
 
     socket.on('p2_action_swap', (data) => {
         const game = getGameBySocket(socket.id);
@@ -128,7 +155,7 @@ io.on('connection', (socket) => {
         if (!game) return;
 
         const role = getRoleInGame(game, socket.id);
-        if (role === 'spectator') return;
+        if (role === 'spectator') return; // Spectators can't play
 
         const res = game.performRegularMove(role, data);
         if (res.success) broadcastGameUpdate(game.roomId);
@@ -172,7 +199,7 @@ function broadcastGameUpdate(roomId) {
     if (game.players.p2?.socketId) {
         io.to(game.players.p2.socketId).emit('game_update', game.getPlayerState('p2'));
     }
-    // Spectators
+    // Broadcast to Spectators
     game.spectators.forEach(specId => {
         io.to(specId).emit('game_update', game.getPublicState());
     });
@@ -180,5 +207,5 @@ function broadcastGameUpdate(roomId) {
 
 const PORT = process.env.PORT || 3000;
 server.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
+    console.log(`CardAuction Server running on port ${PORT}`);
 });
